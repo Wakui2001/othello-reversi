@@ -1,103 +1,215 @@
-import Image from "next/image";
+// app/page.tsx
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import type { Board, Player } from "@/lib/othello";
+import {
+  BOARD_SIZE, initBoard, getValidMoves, applyMove, opponent,
+  greedyBestMove, minimaxBestMove, isGameOver, score
+} from "@/lib/othello";
+
+type Level = "easy" | "hard";
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const [board, setBoard] = useState<Board>(initBoard());
+  const [turn, setTurn] = useState<Player>("B");        // 先手：黒
+  const [human, setHuman] = useState<Player>("B");      // 人間の色
+  const ai = useMemo<Player>(() => opponent(human), [human]);
+  const [level, setLevel] = useState<Level>("easy");
+  const moves = useMemo(() => getValidMoves(board, turn), [board, turn]);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+  const { B, W } = score(board);
+  const over = isGameOver(board);
+
+  function reset(newHuman: Player = human) {
+    setBoard(initBoard());
+    setTurn("B");
+    setHuman(newHuman);
+  }
+
+  function play(r: number, c: number) {
+    const mv = moves.find(m => m.r === r && m.c === c);
+    if (!mv) return;
+    const nb = applyMove(board, r, c, turn);
+    const nextTurn = opponent(turn);
+    // パス判定
+    if (getValidMoves(nb, nextTurn).length > 0) {
+      setBoard(nb);
+      setTurn(nextTurn);
+    } else if (getValidMoves(nb, turn).length > 0) {
+      setBoard(nb);
+      // 相手がパス → 同じ手番続行
+    } else {
+      setBoard(nb); // 両者打てない → ゲーム終了
+    }
+  }
+
+  // AIの手番なら自動で打つ
+  useEffect(() => {
+    if (over) return;
+    if (turn !== ai) return;
+
+    const id = setTimeout(() => {
+      const best = (level === "hard")
+        ? minimaxBestMove(board, ai, 3)
+        : greedyBestMove(board, ai);
+      if (best) play(best.r, best.c);
+      else setTurn(opponent(turn)); // AIがパス
+    }, 350); // 少し間を置いて自然に
+
+    return () => clearTimeout(id);
+  }, [turn, ai, level, board, over]); // eslint-disable-line
+
+  const canClick = (r: number, c: number) =>
+    turn === human && !!moves.find(m => m.r === r && m.c === c);
+
+  return (
+    <main className="mx-auto max-w-3xl p-4">
+      <h1 className="text-2xl font-bold mb-3">Othello / Reversi（自分 vs 機械）</h1>
+
+      <div className="flex gap-4 flex-wrap items-center mb-4">
+        <div className="px-3 py-2 border rounded">Turn: <b>{turn === "B" ? "黒" : "白"}</b></div>
+        <div className="px-3 py-2 border rounded">Score: 黒 {B} - 白 {W}</div>
+        {over && (
+          <div className="px-3 py-2 border rounded bg-yellow-100">
+            ゲーム終了：{B === W ? "引き分け" : B > W ? "黒の勝ち" : "白の勝ち"}
+          </div>
+        )}
+      </div>
+
+      <div className="flex gap-4 flex-wrap items-center mb-6">
+        <label className="flex items-center gap-2">
+          <span>あなたの色:</span>
+          <select
+            className="border rounded px-2 py-1"
+            value={human}
+            onChange={(e) => reset(e.target.value as Player)}
+            disabled={!(B === 2 && W === 2)} // 開始直後のみ変更可
           >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+            <option value="B">黒（先手）</option>
+            <option value="W">白（後手）</option>
+          </select>
+        </label>
+
+        <label className="flex items-center gap-2">
+          <span>難易度:</span>
+          <select
+            className="border rounded px-2 py-1"
+            value={level}
+            onChange={(e) => setLevel(e.target.value as Level)}
           >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
+            <option value="easy">Easy（貪欲）</option>
+            <option value="hard">Hard（深さ3）</option>
+          </select>
+        </label>
+
+        <button
+          className="border rounded px-3 py-2 hover:bg-gray-50"
+          onClick={() => reset(human)}
         >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+          リセット
+        </button>
+      </div>
+
+      <BoardUI
+        board={board}
+        highlight={turn === human ? moves.map(m => [m.r, m.c] as [number, number]) : []}
+        onCell={(r, c) => canClick(r, c) && play(r, c)}
+      />
+
+      <p className="text-sm text-gray-500 mt-6">
+        ルールは一般的なオセロ準拠です（角が強い・打てなければパスなど）。
+      </p>
+    </main>
+  );
+}
+
+function BoardUI({
+  board,
+  highlight,
+  onCell,
+}: {
+  board: Board;
+  highlight: [number, number][];
+  onCell: (r: number, c: number) => void;
+}) {
+  const isHL = (r: number, c: number) =>
+    highlight.some(([rr, cc]) => rr === r && cc === c);
+
+  return (
+    <div
+      className="inline-grid"
+      style={{
+        gridTemplateColumns: `repeat(${BOARD_SIZE}, 48px)`,
+        gridTemplateRows: `repeat(${BOARD_SIZE}, 48px)`,
+        background: "#0f7a2a",
+        border: "6px solid #0a5a1f",
+        borderRadius: 8,
+        boxShadow: "0 10px 16px rgba(0,0,0,.15)",
+      }}
+    >
+
+      {board.map((row, r) =>
+        row.map((cell, c) => (
+          <button
+            key={`${r}-${c}`}
+            onClick={() => onCell(r, c)}
+            aria-label={`cell ${r},${c}`}
+            style={{
+              border: "1px solid rgba(0,0,0,.2)",
+              position: "relative",
+            }}
+          >
+            {/* 置ける位置のガイド */}
+            {isHL(r, c) && (
+              <span
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <span
+                  style={{
+                    width: 10,
+                    height: 10,
+                    borderRadius: "50%",
+                    background: "rgba(255,255,255,.6)",
+                    outline: "2px solid rgba(0,0,0,.25)",
+                    outlineOffset: 1,
+                  }}
+                />
+              </span>
+            )}
+
+            {/* 駒 */}
+            {cell && (
+              <span
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  display: "grid",
+                  placeItems: "center",
+                }}
+              >
+                <span
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: "50%",
+                    background: cell === "B" ? "#111" : "#fafafa",
+                    boxShadow:
+                      cell === "B"
+                        ? "inset 0 4px 8px rgba(255,255,255,.12)"
+                        : "inset 0 -4px 8px rgba(0,0,0,.15)",
+                  }}
+                />
+              </span>
+            )}
+          </button>
+        ))
+      )}
     </div>
   );
 }
